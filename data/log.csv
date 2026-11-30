@@ -26,3 +26,6 @@ zaman_utc,adres,http,satir,son_tarih,son_deger,sayfa_ozeti
 2026-11-27 23:43,https://tr.investing.com/currencies/usd-try-historical-data,403,0,,,db2fecf3bba41a93
 2026-11-27 23:43,usdtry_yedek:yahoo,200,67,2026-11-27,50.744998931884766,
 2026-11-27 23:43,spx_aylik:yahoo,200,60,2026-11,7297.490234375,
+2026-11-30 15:06,https://www.investing.com/rates-bonds/turkey-cds-5-year-usd-historical-data,200,20,2026-11-26,274.35101318359375,02242394652bc9eb
+2026-11-30 15:06,https://www.investing.com/currencies/usd-try-historical-data,200,23,2026-11-30,50.81269836425781,4fc904752b0a3453
+2026-11-30 15:06,spx_aylik:yahoo,200,60,2026-11,7326.02001953125,
