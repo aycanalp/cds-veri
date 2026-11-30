@@ -145,7 +145,7 @@ def topla(kap_dosya, gi_dosya, aralik, ondalik, urls, simdi, bugun):
             kod, html = 0, ""
             print("hata", url, e)
         rows = nextdata_satirlar(html) or tablo_satirlar(html)
-        rows = sorted({d: v for d, v in rows if aralik[0] < v < aralik[1]}.items())
+        rows = sorted({d: v for d, v in rows if aralik[0] < v < aralik[1] and d.weekday() < 5}.items())  # hafta sonu alinmaz
         ozet = hashlib.sha256(html.encode("utf-8", "ignore")).hexdigest()[:16]
         son = rows[-1] if rows else (None, None)
         with open(os.path.join(DATA, "log.csv"), "a", newline="", encoding="utf-8") as f:
@@ -164,7 +164,7 @@ def topla(kap_dosya, gi_dosya, aralik, ondalik, urls, simdi, bugun):
 
     if not satirlar and kap_dosya == "usdtry.csv":
         rows, kaynak, kod = yedek_usdtry()
-        rows = sorted({d: v for d, v in rows if aralik[0] < v < aralik[1]}.items())
+        rows = sorted({d: v for d, v in rows if aralik[0] < v < aralik[1] and d.weekday() < 5}.items())  # hafta sonu alinmaz
         with open(os.path.join(DATA, "log.csv"), "a", newline="", encoding="utf-8") as f:
             csv.writer(f).writerow([simdi.strftime("%Y-%m-%d %H:%M"), "usdtry_yedek:" + str(kaynak), kod, len(rows),
                                     rows[-1][0] if rows else None, rows[-1][1] if rows else None, ""])
@@ -186,6 +186,8 @@ def topla(kap_dosya, gi_dosya, aralik, ondalik, urls, simdi, bugun):
         w = csv.DictWriter(f, fieldnames=["tarih", "kapanis"])
         w.writeheader()
         for k in sorted(kap):
+            if dt.date.fromisoformat(k).weekday() >= 5:
+                continue  # eski hafta sonu satırlarını temizle
             w.writerow({"tarih": kap[k]["tarih"], "kapanis": kap[k]["kapanis"]})
 
     # bugünün gün içi değeri (kapanış değil)
