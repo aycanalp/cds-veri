@@ -3,9 +3,11 @@ name: Turkiye CDS toplayici
 on:
   workflow_dispatch:
   schedule:
-    # Hafta ici her 2 saatte bir: 08:41 - 22:41 Istanbul (05:41 - 19:41 UTC).
-    # investing.com bazi GitHub sunucularini engelliyor; sik deneme bir tanesinin basarili olmasini saglar.
-    - cron: "41 5-19/2 * * 1-5"
+    # Hafta ici saatte iki kez (her saatin 11. ve 41. dakikasi), 08:11 - 22:41 Istanbul (05:11 - 19:41 UTC).
+    # GitHub zamanlanmis isleri yogunlukta geciktirip atlayabiliyor; sik deneme en az birinin calismasini saglar.
+    - cron: "11,41 5-19 * * 1-5"
+    # Cumartesi sabahi bir kez: Cuma kapanisini kesinlestirmek icin.
+    - cron: "17 7 * * 6"
 
 permissions:
   contents: write
@@ -17,6 +19,7 @@ concurrency:
 jobs:
   topla:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -25,10 +28,21 @@ jobs:
           python-version: "3.12"
 
       - name: Kutuphaneler
-        run: pip install requests curl_cffi
+        continue-on-error: true
+        run: |
+          for i in 1 2 3; do pip install --quiet requests curl_cffi && break; echo "pip denemesi $i basarisiz"; sleep 10; done
+          pip install --quiet requests || true
 
-      - name: CDS oku
+      - name: CDS ve kur oku
+        id: oku
+        continue-on-error: true
         run: python collect.py
+
+      - name: Kalp atisi
+        if: always()
+        run: |
+          mkdir -p data
+          echo "$(date -u +%Y-%m-%d_%H:%M) UTC | oku=${{ steps.oku.outcome }}" > data/son_calisma.txt
 
       - name: Kaydet
         if: always()
@@ -36,4 +50,10 @@ jobs:
           git config user.name "CDS toplayici"
           git config user.email "actions@users.noreply.github.com"
           git add data/
-          git diff --cached --quiet || (git commit -m "CDS verisi $(date -u +%Y-%m-%d_%H:%M)" && git pull --rebase && git push)
+          git diff --cached --quiet && exit 0
+          git commit -m "CDS verisi $(date -u +%Y-%m-%d_%H:%M)"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -X theirs && git push && exit 0
+            echo "push denemesi $i basarisiz"; sleep $((i*10))
+          done
+          exit 1
