@@ -41,6 +41,12 @@ def cds_bul(pdf_bayt):
                     v = float(m[1].replace(",", "."))
                     if 30 < v < 3000:
                         return tarih, v
+    if os.environ.get("GEDIK_TANI") == "1":                  # tanı: ayrıştırılamayan bültenin ilgili satırları
+        with pdfplumber.open(io.BytesIO(pdf_bayt)) as pdf:
+            for i, sayfa in enumerate(pdf.pages[:3]):
+                for satir in (sayfa.extract_text() or "").splitlines():
+                    if re.search(r"rkiye|bps|CDS|De.i.im", satir):
+                        print(f"  s{i+1}| {satir}")
     return None, None
 
 
