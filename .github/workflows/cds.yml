@@ -50,8 +50,6 @@ jobs:
 
       - name: CDS kontrol serisi (Gedik, ana seriye girmez)
         continue-on-error: true
-        env:
-          GEDIK_TANI: "1"
         run: python kontrol_gedik.py
 
       - name: Kalp atisi

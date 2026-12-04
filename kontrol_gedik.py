@@ -9,7 +9,7 @@ import csv, datetime as dt, io, os, re, sys
 LISTE = "https://gedik.com/yurt-disi-piyasa-bultenleri/eurobond-fiyat-bulteni?page=1"
 PDF_RE = re.compile(r"(?:https:)?//cdn\.gedik\.com/cdn/bulletin/\d{4}/\d{2}/\d{2}/Eurobond_Bulten_[^\"'\s<>]+\.pdf")
 BASLIK_RE = re.compile(r"(\d{2})/(\d{2})/(\d{4})\s+\d{2}/\d{2}/\d{4}\s+De[ğg]i[şs]im\s*\(bps\)")
-TR_CDS_RE = re.compile(r"^T[üu]rkiye\s+(\d{2,4}[.,]\d+)\s+(\d{2,4}[.,]\d+)\s+(-?\d+[.,]\d+)\s*$")
+TR_CDS_RE = re.compile(r"^T[üu]rkiye\s+(\d{2,4}[.,]\d+)\s+(\d{2,4}[.,]\d+)\s+(-?\d+[.,]\d+)(?:\s|$)")  # satır sonunda grafik etiketleri olabilir
 YOL = os.path.join("data", "cds_kontrol.csv")
 ALANLAR = ["tarih", "deger", "kaynak", "bulten", "alinma_utc"]
 
