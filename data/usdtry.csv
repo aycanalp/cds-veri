@@ -37,10 +37,10 @@ tarih,kapanis,kaynak,durum,as_of_utc,alinma_utc
 2026-10-15,49.4052,investing,investing,,
 2026-10-16,49.5235,investing,investing,,
 2026-10-19,49.5229,investing,investing,,
-2026-10-20,49.5669,investing,investing,,
-2026-10-21,49.5843,investing,investing,,
-2026-10-22,49.6225,investing,investing,,
-2026-10-23,49.7307,investing,investing,,
+2026-10-20,49.5673,investing_api,investing,,2026-12-04 14:56
+2026-10-21,49.5598,investing_api,investing,,2026-12-04 14:56
+2026-10-22,49.6282,investing_api,investing,,2026-12-04 14:56
+2026-10-23,49.6937,investing_api,investing,,2026-12-04 14:56
 2026-10-26,49.7560,investing,investing,,
 2026-10-27,49.8032,investing,investing,,
 2026-10-28,49.8303,investing,investing,,
