@@ -1,0 +1,92 @@
+name: Manuel giris (issue)
+
+# Kullanim: yeni issue ac, BASLIK: "CDS 2026-12-03 283.10" veya "USDTRY 2026-12-03 50.8845"
+# Deger tr.investing.com'daki gunluk kapanistir. Yalniz depo sahibinin issue'su kabul edilir.
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: cds-toplayici
+  cancel-in-progress: false
+
+jobs:
+  isle:
+    if: >-
+      github.event.issue.user.login == github.repository_owner &&
+      (startsWith(github.event.issue.title, 'CDS ') || startsWith(github.event.issue.title, 'USDTRY '))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Basligi oku
+        id: b
+        env:
+          BASLIK: ${{ github.event.issue.title }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          t = os.environ["BASLIK"].strip()
+          m = re.fullmatch(r"(CDS|USDTRY)\s+(\d{4}-\d{2}-\d{2})\s+(\d{1,4}(?:[.,]\d{1,6})?)", t, re.I)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              if m:
+                  f.write(f"ok=1\nvarlik={m[1].upper()}\ntarih={m[2]}\ndeger={m[3].replace(',', '.')}\n")
+              else:
+                  f.write("ok=0\n")
+          PY
+
+      - name: manuel.csv'ye ekle ve isle
+        if: steps.b.outputs.ok == '1'
+        env:
+          VARLIK: ${{ steps.b.outputs.varlik }}
+          TARIH: ${{ steps.b.outputs.tarih }}
+          DEGER: ${{ steps.b.outputs.deger }}
+          NO: ${{ github.event.issue.number }}
+          JITTER_MIN: "2"
+          JITTER_MAX: "6"
+          SPX: "0"
+        run: |
+          pip install --quiet requests curl_cffi || true
+          [ -f data/manuel.csv ] || echo "varlik,tarih,deger,not" > data/manuel.csv
+          echo "$VARLIK,$TARIH,$DEGER,issue #$NO" >> data/manuel.csv
+          python collect.py || true
+
+      - name: Kaydet
+        if: steps.b.outputs.ok == '1'
+        run: |
+          git config user.name "CDS toplayici"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/
+          git diff --cached --quiet || git commit -m "Manuel giris: ${{ steps.b.outputs.varlik }} ${{ steps.b.outputs.tarih }}"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -X theirs && git push && break
+            sleep $((i*10))
+          done
+
+      - name: Sonucu yaz ve kapat
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NO: ${{ github.event.issue.number }}
+          OK: ${{ steps.b.outputs.ok }}
+          VARLIK: ${{ steps.b.outputs.varlik }}
+          TARIH: ${{ steps.b.outputs.tarih }}
+        run: |
+          if [ "$OK" = "1" ]; then
+            f=data/cds.csv; [ "$VARLIK" = "USDTRY" ] && f=data/usdtry.csv
+            satir=$(grep "^$TARIH," "$f" || echo "satir bulunamadi")
+            gh issue comment "$NO" --repo "$GITHUB_REPOSITORY" --body "Islendi. $f: \`$satir\` (sutunlar: tarih,kapanis,kaynak,durum,as_of_utc,alinma_utc)"
+          else
+            gh issue comment "$NO" --repo "$GITHUB_REPOSITORY" --body "Baslik okunamadi. Bicim: \`CDS 2026-12-03 283.10\` veya \`USDTRY 2026-12-03 50.8845\`"
+          fi
+          gh issue close "$NO" --repo "$GITHUB_REPOSITORY"

@@ -1,59 +1,78 @@
-"""Türkiye 5Y CDS ve USD/TRY günlük toplayıcı (investing.com geçmiş veri sayfaları).
+"""Türkiye 5Y CDS ve USD/TRY günlük toplayıcı (investing.com).
+
+Ana seri YALNIZ investing.com'dur (USD/TRY için investing engellenirse Yahoo/stooq yalnız boş günleri doldurur).
+Başka sağlayıcının CDS değeri ana seriye yazılmaz; kontrol serisi ayrı dosyadadır (kontrol_gedik.py).
 
 Çıktılar (data/ klasörü):
-  cds.csv / usdtry.csv              tarih,kapanis          -> yalnız bugünden ÖNCEKİ günler (kesin kapanış)
-  gun_ici.csv / usdtry_gun_ici.csv  zaman_utc,tarih,deger  -> bugünün o anki değeri (kapanış değildir)
-  spx_aylik.csv                     ay,kapanis             -> S&P 500 tamamlanmış ay sonu kapanışları (stooq, yedek Yahoo)
-  log.csv        her denemenin kaydı (adres, HTTP kodu, okunan satır, son tarih/değer, sayfa özeti)
-  raw/           son 20 denemenin ham sayfası (sıkıştırılmış)
+  cds.csv / usdtry.csv      tarih,kapanis,kaynak,durum,as_of_utc,alinma_utc  -> yalnız bugünden ÖNCEKİ iş günleri
+      kaynak: investing | investing_api | yahoo | stooq | manuel
+      durum : investing | yedek | manuel | manuel_dogrulandi | ayrisma
+  gun_ici.csv / usdtry_gun_ici.csv   zaman_utc,tarih,deger,as_of_utc     -> sayfadaki son değer (kapanış değildir)
+  manuel.csv                varlik,tarih,deger,not                       -> elle giriş (CDS / USDTRY), tr.investing.com'dan
+  spx_aylik.csv             ay,kapanis                                   -> S&P 500 tamamlanmış ay sonları (stooq, yedek Yahoo)
+  log.csv                   her denemenin kaydı (adres, HTTP, satır, son tarih/değer, beklenen tarih, as_of, sayfa özeti)
+  raw/                      son 30 ham sayfa (sıkıştırılmış)
+
+Kurallar:
+  - Manuel değer otomatik çekimle ezilmez. investing aynı günü %0,5 içinde verirse durum=manuel_dogrulandi,
+    %3'ten fazla farklıysa durum=ayrisma (log'a UYARI).
+  - investing kendi değerini revize ederse kayıt güncellenir; değer aynıysa satıra dokunulmaz.
 """
-import csv, datetime as dt, gzip, hashlib, json, os, re, sys, time
+import csv, datetime as dt, gzip, hashlib, json, os, random, re, sys, time
+
+DATA = "data"
+TR = dt.timezone(dt.timedelta(hours=3))
+JITTER = (float(os.environ.get("JITTER_MIN", 15)), float(os.environ.get("JITTER_MAX", 45)))
 
 VARLIKLAR = [
-    # (kapanış dosyası, gün içi dosyası, geçerli aralık, ondalık, adresler)
-    ("cds.csv", "gun_ici.csv", (30, 3000), 2, [
+    # ad, kapanış dosyası, gün içi dosyası, geçerli aralık, ondalık, investing instrument id, sayfa adresleri
+    ("CDS", "cds.csv", "gun_ici.csv", (30, 3000), 2, 1096486, [
         "https://www.investing.com/rates-bonds/turkey-cds-5-year-usd-historical-data",
         "https://uk.investing.com/rates-bonds/turkey-cds-5-year-usd-historical-data",
         "https://tr.investing.com/rates-bonds/turkey-cds-5-year-usd-historical-data",
     ]),
-    ("usdtry.csv", "usdtry_gun_ici.csv", (1, 1000), 4, [
+    ("USDTRY", "usdtry.csv", "usdtry_gun_ici.csv", (1, 1000), 4, 18, [
         "https://www.investing.com/currencies/usd-try-historical-data",
         "https://uk.investing.com/currencies/usd-try-historical-data",
         "https://tr.investing.com/currencies/usd-try-historical-data",
     ]),
 ]
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                  "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "en-GB,en;q=0.9,tr;q=0.8",
-    "Cache-Control": "no-cache",
-    "Pragma": "no-cache",
-}
-DATA = "data"
-TR = dt.timezone(dt.timedelta(hours=3))
+SERI_ALANLAR = ["tarih", "kapanis", "kaynak", "durum", "as_of_utc", "alinma_utc"]
+LOG_ALANLAR = ["zaman_utc", "adres", "http", "satir", "son_tarih", "son_deger", "sayfa_ozeti", "beklenen_tarih", "as_of_utc"]
 AYLAR = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8,
          "sep": 9, "oct": 10, "nov": 11, "dec": 12,
          "oca": 1, "şub": 2, "sub": 2, "nis": 4, "haz": 6, "tem": 7, "ağu": 8, "agu": 8,
          "eyl": 9, "eki": 10, "kas": 11, "ara": 12}
 
+_oturum = {}
 
-def get(url):
-    """Önce tarayıcı taklidi yapan curl_cffi (farklı tarayıcı kimlikleriyle), olmazsa requests."""
+
+def bekle():
+    time.sleep(random.uniform(*JITTER))
+
+
+def get(url, ek_baslik=None):
+    """curl_cffi tarayıcı taklidi (UA başlığı verilmez – parmak iziyle uyumlu kalsın), oturum korunur; olmazsa requests."""
     kod, txt = 0, ""
+    baslik = {"Accept-Language": "en-GB,en;q=0.9,tr;q=0.8"}
+    if ek_baslik:
+        baslik.update(ek_baslik)
     try:
         from curl_cffi import requests as cr
-        for imp in ("chrome", "safari", "edge"):
-            r = cr.get(url, headers=HEADERS, impersonate=imp, timeout=30)
+        for imp in ("chrome", "safari"):
+            s = _oturum.get(imp)
+            if s is None:
+                s = _oturum[imp] = cr.Session(impersonate=imp)
+            r = s.get(url, headers=baslik, timeout=30)
             kod, txt = r.status_code, r.text
             if kod == 200:
                 return kod, txt
-            time.sleep(5)
+            time.sleep(random.uniform(3, 8))
     except Exception as e:  # noqa
         print("curl_cffi olmadı:", e)
     try:
         import requests
-        r = requests.get(url, headers=HEADERS, timeout=30)
+        r = requests.get(url, headers={**baslik, "User-Agent": "Mozilla/5.0"}, timeout=30)
         if r.status_code == 200 or not txt:
             return r.status_code, r.text
     except Exception as e:  # noqa
@@ -62,7 +81,7 @@ def get(url):
 
 
 def sayi(s):
-    s = str(s).strip().replace(" ", "")
+    s = str(s).strip().replace(" ", "")
     if re.fullmatch(r"-?\d{1,3}(\.\d{3})*,\d+", s) or re.fullmatch(r"-?\d+,\d+", s):
         s = s.replace(".", "").replace(",", ".")      # Türkçe biçim
     else:
@@ -87,33 +106,41 @@ def tarih(s):
     raise ValueError(s)
 
 
-def nextdata_satirlar(html):
-    """Sayfadaki __NEXT_DATA__ JSON'unda tarih+kapanış içeren kayıtları bul."""
-    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
-    if not m:
-        return []
+def ms_utc(ms):
     try:
-        js = json.loads(m.group(1))
+        return dt.datetime.fromtimestamp(int(str(ms)) / 1000, dt.timezone.utc)
     except Exception:
-        return []
-    out = []
+        return None
 
-    def gez(o):
-        if isinstance(o, dict):
-            dk = next((k for k in ("rowDateTimestamp", "rowDate", "date") if k in o), None)
-            vk = next((k for k in ("last_closeRaw", "last_close", "price", "close") if k in o), None)
-            if dk and vk:
-                try:
-                    out.append((tarih(o[dk]), sayi(o[vk])))
-                except Exception:
-                    pass
-            for v in o.values():
-                gez(v)
-        elif isinstance(o, list):
-            for v in o:
-                gez(v)
-    gez(js)
-    return out
+
+def satir_al(o):
+    d = o.get("rowDateTimestamp") or o.get("rowDate") or o.get("date")
+    v = o.get("last_closeRaw", o.get("last_close", o.get("price")))
+    return tarih(d), sayi(v)
+
+
+def sayfa_oku(html):
+    """__NEXT_DATA__ → (satırlar, son_deger, as_of). Yalnız historicalDataStore tablosu okunur."""
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html or "", re.S)
+    if not m:
+        return tablo_satirlar(html or ""), None, None
+    try:
+        st = json.loads(m.group(1))["props"]["pageProps"]["state"]
+    except Exception:
+        return [], None, None
+    out = []
+    for o in (((st.get("historicalDataStore") or {}).get("historicalData") or {}).get("data") or []):
+        try:
+            out.append(satir_al(o))
+        except Exception:
+            pass
+    son, as_of = None, None
+    for k in ("bondStore", "currencyStore", "instrumentStore", "indexStore"):
+        fiyat = (((st.get(k) or {}).get("instrument") or {}).get("price") or {})
+        if fiyat.get("last") is not None:
+            son, as_of = fiyat.get("last"), ms_utc(fiyat.get("lastUpdateTime"))
+            break
+    return out, son, as_of
 
 
 def tablo_satirlar(html):
@@ -129,6 +156,31 @@ def tablo_satirlar(html):
     return out
 
 
+def api_oku(inst_id, bugun):
+    """investing JSON API (aynı veri; yalnız sayfalar engellenince yedek)."""
+    bas = (bugun - dt.timedelta(days=45)).isoformat()
+    url = (f"https://api.investing.com/api/financialdata/historical/{inst_id}"
+           f"?start-date={bas}&end-date={bugun.isoformat()}&time-frame=Daily&add-missing-rows=false")
+    kod, txt = get(url, {"domain-id": "www", "Accept": "application/json"})
+    out = []
+    try:
+        for o in json.loads(txt).get("data") or []:
+            try:
+                out.append(satir_al(o))
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return url, kod, txt, out
+
+
+def onceki_is_gunu(d):
+    d -= dt.timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= dt.timedelta(days=1)
+    return d
+
+
 def oku_csv(yol, anahtar):
     if not os.path.exists(yol):
         return {}
@@ -136,71 +188,193 @@ def oku_csv(yol, anahtar):
         return {r[anahtar]: r for r in csv.DictReader(f)}
 
 
-def topla(kap_dosya, gi_dosya, aralik, ondalik, urls, simdi, bugun):
-    satirlar, kullanilan = [], None
-    for url in urls:
+def log_yaz(satir):
+    yol = os.path.join(DATA, "log.csv")
+    satirlar = []
+    if os.path.exists(yol):
+        with open(yol, encoding="utf-8") as f:
+            satirlar = f.readlines()
+    if not satirlar or "as_of_utc" not in satirlar[0]:       # eski başlığı yeni şemaya çevir
+        satirlar = [",".join(LOG_ALANLAR) + "\n"] + satirlar[1:]
+        with open(yol, "w", encoding="utf-8") as f:
+            f.writelines(satirlar)
+    with open(yol, "a", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerow(satir)
+
+
+def ham_kaydet(simdi, etiket, txt):
+    if txt:
+        with gzip.open(os.path.join(DATA, "raw", simdi.strftime("%Y%m%d_%H%M_") + etiket + ".html.gz"), "wt", encoding="utf-8") as g:
+            g.write(txt)
+
+
+def seri_oku(yol):
+    kap = oku_csv(yol, "tarih")
+    for r in kap.values():                                    # eski iki sütunlu satırlar
+        r["kaynak"] = r.get("kaynak") or "investing"
+        r["durum"] = r.get("durum") or "investing"
+        r["as_of_utc"] = r.get("as_of_utc") or ""
+        r["alinma_utc"] = r.get("alinma_utc") or ""
+    return kap
+
+
+def seri_yaz(yol, kap):
+    with open(yol, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=SERI_ALANLAR)
+        w.writeheader()
+        for k in sorted(kap):
+            if dt.date.fromisoformat(k).weekday() >= 5:
+                continue
+            w.writerow({a: kap[k].get(a, "") for a in SERI_ALANLAR})
+
+
+def birlestir(kap, d, v, kaynak, as_of, alinma, ondalik, uyarilar):
+    """Tek bir otomatik değeri seriye işle (kurallar modül başında)."""
+    k = d.isoformat()
+    deger = f"{v:.{ondalik}f}"
+    yeni = {"tarih": k, "kapanis": deger, "kaynak": kaynak, "durum": "investing" if kaynak.startswith("investing") else "yedek",
+            "as_of_utc": as_of, "alinma_utc": alinma}
+    eski = kap.get(k)
+    if eski is None:
+        kap[k] = yeni
+        return "yeni"
+    if eski["durum"] in ("manuel", "manuel_dogrulandi", "ayrisma"):
+        if not kaynak.startswith("investing"):
+            return "aynı"
+        fark = abs(v / float(eski["kapanis"]) - 1)
+        durum = "manuel_dogrulandi" if fark <= 0.005 else ("ayrisma" if fark > 0.03 else "manuel")
+        if durum == "ayrisma" and eski["durum"] != "ayrisma":
+            uyarilar.append(f"UYARI ayrışma {k}: manuel {eski['kapanis']} / investing {deger} (%{fark*100:.1f})")
+        if durum != eski["durum"]:
+            eski["durum"] = durum
+            return "durum"
+        return "aynı"
+    if eski["durum"] == "yedek":
+        if kaynak.startswith("investing"):
+            kap[k] = yeni
+            return "yedek→investing"
+        return "aynı"
+    # mevcut investing kaydı
+    if not kaynak.startswith("investing"):
+        return "aynı"
+    if eski["kapanis"] != deger:
+        kap[k] = yeni
+        return "revizyon"
+    return "aynı"
+
+
+def manuel_isle(ad, kap, ondalik, simdi, uyarilar):
+    yol = os.path.join(DATA, "manuel.csv")
+    if not os.path.exists(yol):
+        return
+    with open(yol, newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            if (r.get("varlik") or "").strip().upper() != ad:
+                continue
+            try:
+                d, v = tarih(r["tarih"]), sayi(r["deger"])
+            except Exception:
+                uyarilar.append(f"UYARI manuel satır okunamadı: {r}")
+                continue
+            if d.weekday() >= 5:
+                continue
+            k = d.isoformat()
+            eski = kap.get(k)
+            if eski and eski["durum"] in ("investing",):
+                fark = abs(v / float(eski["kapanis"]) - 1)
+                if fark > 0.03:
+                    uyarilar.append(f"UYARI manuel {ad} {k} {v} investing {eski['kapanis']} ile %{fark*100:.1f} farklı – investing korundu")
+                continue
+            if eski and eski["durum"] in ("manuel", "manuel_dogrulandi", "ayrisma") and eski["kapanis"] == f"{v:.{ondalik}f}":
+                continue
+            kap[k] = {"tarih": k, "kapanis": f"{v:.{ondalik}f}", "kaynak": "manuel", "durum": "manuel",
+                      "as_of_utc": "", "alinma_utc": simdi.strftime("%Y-%m-%d %H:%M")}
+
+
+def topla(ad, kap_dosya, gi_dosya, aralik, ondalik, inst_id, urls, simdi, bugun):
+    beklenen = onceki_is_gunu(bugun)          # en taze tamamlanmış iş günü
+    zaman = simdi.strftime("%Y-%m-%d %H:%M")
+    adaylar = []                              # (son_tarih, satırlar, kaynak, as_of, son_deger)
+
+    def kaydet(etiket, url, kod, txt, rows, son_deger, as_of):
+        rows = sorted({d: v for d, v in rows if aralik[0] < v < aralik[1] and d.weekday() < 5}.items())
+        ozet = hashlib.sha256((txt or "").encode("utf-8", "ignore")).hexdigest()[:16]
+        son = rows[-1] if rows else (None, None)
+        log_yaz([zaman, url, kod, len(rows), son[0], son[1], ozet, beklenen, as_of.strftime("%Y-%m-%d %H:%M") if as_of else ""])
+        ham_kaydet(simdi, etiket, txt)
+        print(url, "HTTP", kod, "satır", len(rows), "son", son, "as_of", as_of)
+        if kod == 200 and rows:
+            adaylar.append((rows[-1][0], rows, etiket.split("_")[0], as_of, son_deger))
+
+    for i, url in enumerate(urls):
+        if i:
+            bekle()
         try:
             kod, html = get(url)
         except Exception as e:
             kod, html = 0, ""
             print("hata", url, e)
-        rows = nextdata_satirlar(html) or tablo_satirlar(html)
-        rows = sorted({d: v for d, v in rows if aralik[0] < v < aralik[1] and d.weekday() < 5}.items())  # hafta sonu alinmaz
-        ozet = hashlib.sha256(html.encode("utf-8", "ignore")).hexdigest()[:16]
-        son = rows[-1] if rows else (None, None)
-        with open(os.path.join(DATA, "log.csv"), "a", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            if f.tell() == 0:
-                w.writerow(["zaman_utc", "adres", "http", "satir", "son_tarih", "son_deger", "sayfa_ozeti"])
-            w.writerow([simdi.strftime("%Y-%m-%d %H:%M"), url, kod, len(rows), son[0], son[1], ozet])
-        if html:
-            with gzip.open(os.path.join(DATA, "raw", simdi.strftime("%Y%m%d_%H%M_") + url.split("//")[1][:2] + "_" + kap_dosya[:-4] + ".html.gz"), "wt", encoding="utf-8") as g:
-                g.write(html)
-        print(url, "HTTP", kod, "satır", len(rows), "son", son)
-        if kod == 200 and rows:
-            satirlar, kullanilan = rows, url
+        rows, son_deger, as_of = sayfa_oku(html)
+        kaydet(url.split("//")[1][:2] + "_" + kap_dosya[:-4], url, kod, html, rows, son_deger, as_of)
+        if adaylar and max(a[0] for a in adaylar) >= beklenen:
             break
-        time.sleep(3)
+    if not adaylar or max(a[0] for a in adaylar) < beklenen:
+        bekle()
+        try:
+            url, kod, txt, rows = api_oku(inst_id, bugun)
+        except Exception as e:
+            url, kod, txt, rows = "api", 0, "", []
+            print("api hata", e)
+        kaydet("api_" + kap_dosya[:-4], url, kod, txt, rows, None, None)
 
-    if not satirlar and kap_dosya == "usdtry.csv":
+    uyarilar, kap = [], seri_oku(os.path.join(DATA, kap_dosya))
+    manuel_isle(ad, kap, ondalik, simdi, uyarilar)
+    sayac = {}
+    if adaylar:
+        en = max(adaylar, key=lambda a: (a[0], a[3] or dt.datetime.min.replace(tzinfo=dt.timezone.utc)))
+        kaynak = "investing_api" if en[2] == "api" else "investing"
+        as_of_s = en[3].strftime("%Y-%m-%d %H:%M") if en[3] else ""
+        for d, v in en[1]:
+            if d < bugun:
+                s = birlestir(kap, d, v, kaynak, as_of_s, zaman, ondalik, uyarilar)
+                sayac[s] = sayac.get(s, 0) + 1
+        # gün içi: sayfanın son değeri (kapanış değil); as_of değişmediyse yazılmaz
+        if en[4] is not None and en[3] is not None:
+            gi_yol = os.path.join(DATA, gi_dosya)
+            onceki = []
+            if os.path.exists(gi_yol):
+                with open(gi_yol, encoding="utf-8") as f:
+                    onceki = list(csv.DictReader(f))
+            as_of_tr = en[3].astimezone(TR)
+            if not onceki or (onceki[-1].get("as_of_utc") or "") != as_of_s:
+                alanlar = ["zaman_utc", "tarih", "deger", "as_of_utc"]
+                with open(gi_yol, "w", newline="", encoding="utf-8") as f:
+                    w = csv.DictWriter(f, fieldnames=alanlar)
+                    w.writeheader()
+                    for r in onceki[-299:]:
+                        w.writerow({a: r.get(a, "") for a in alanlar})
+                    w.writerow({"zaman_utc": zaman, "tarih": as_of_tr.date().isoformat(),
+                                "deger": f"{float(en[4]):.{ondalik}f}", "as_of_utc": as_of_s})
+    elif ad == "USDTRY":
         rows, kaynak, kod = yedek_usdtry()
-        rows = sorted({d: v for d, v in rows if aralik[0] < v < aralik[1] and d.weekday() < 5}.items())  # hafta sonu alinmaz
-        with open(os.path.join(DATA, "log.csv"), "a", newline="", encoding="utf-8") as f:
-            csv.writer(f).writerow([simdi.strftime("%Y-%m-%d %H:%M"), "usdtry_yedek:" + str(kaynak), kod, len(rows),
-                                    rows[-1][0] if rows else None, rows[-1][1] if rows else None, ""])
-        if rows:
-            satirlar, kullanilan = rows, "yedek:" + kaynak
-            # yedek kaynak yalnız eksik günleri doldurur, investing kayıtlarının üzerine yazmaz
-            mevcut = oku_csv(os.path.join(DATA, kap_dosya), "tarih")
-            satirlar = [(d, v) for d, v in satirlar if d.isoformat() not in mevcut]
-    if not satirlar:
-        print("VERİ ALINAMADI:", kap_dosya)
+        rows = sorted({d: v for d, v in rows if aralik[0] < v < aralik[1] and d.weekday() < 5}.items())
+        log_yaz([zaman, "usdtry_yedek:" + str(kaynak), kod, len(rows), rows[-1][0] if rows else None,
+                 rows[-1][1] if rows else None, "", beklenen, ""])
+        for d, v in rows:
+            if d < bugun and d.isoformat() not in kap:        # yedek yalnız boş günleri doldurur
+                birlestir(kap, d, v, kaynak, "", zaman, ondalik, uyarilar)
+                sayac["yedek"] = sayac.get("yedek", 0) + 1
+    seri_yaz(os.path.join(DATA, kap_dosya), kap)
+    log_metni = open(os.path.join(DATA, "log.csv"), encoding="utf-8").read() if os.path.exists(os.path.join(DATA, "log.csv")) else ""
+    for u in uyarilar:
+        print(u)
+        if (ad + ":" + u) not in log_metni:               # aynı uyarı log'a bir kez yazılır
+            log_yaz([zaman, ad + ":" + u, "", "", "", "", "", beklenen, ""])
+    son_tarih = max(kap) if kap else None
+    print(f"{ad}: {sayac} · son kapanış {son_tarih} · beklenen {beklenen}")
+    if not adaylar:
+        print("VERİ ALINAMADI (investing):", ad)
         return False
-
-    # kesin kapanışlar: yalnız bugünden önceki günler
-    kap = oku_csv(os.path.join(DATA, kap_dosya), "tarih")
-    for d, v in satirlar:
-        if d < bugun:
-            kap[d.isoformat()] = {"tarih": d.isoformat(), "kapanis": f"{v:.{ondalik}f}"}
-    with open(os.path.join(DATA, kap_dosya), "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=["tarih", "kapanis"])
-        w.writeheader()
-        for k in sorted(kap):
-            if dt.date.fromisoformat(k).weekday() >= 5:
-                continue  # eski hafta sonu satırlarını temizle
-            w.writerow({"tarih": kap[k]["tarih"], "kapanis": kap[k]["kapanis"]})
-
-    # bugünün gün içi değeri (kapanış değil)
-    bugunku = [v for d, v in satirlar if d == bugun]
-    if bugunku:
-        yol = os.path.join(DATA, gi_dosya)
-        yeni = not os.path.exists(yol)
-        with open(yol, "a", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            if yeni:
-                w.writerow(["zaman_utc", "tarih", "deger"])
-            w.writerow([simdi.strftime("%Y-%m-%d %H:%M"), bugun.isoformat(), f"{bugunku[0]:.{ondalik}f}"])
-    print("tamam:", kullanilan, "kapanış sayısı", len(kap))
     return True
 
 
@@ -252,8 +426,7 @@ def spx_aylik(simdi):
         except Exception as e:
             print("yahoo olmadı:", e)
     son = max(aylar) if aylar else None
-    with open(os.path.join(DATA, "log.csv"), "a", newline="", encoding="utf-8") as f:
-        csv.writer(f).writerow([simdi.strftime("%Y-%m-%d %H:%M"), "spx_aylik:" + str(kaynak), kod, len(aylar), son, aylar.get(son), ""])
+    log_yaz([simdi.strftime("%Y-%m-%d %H:%M"), "spx_aylik:" + str(kaynak), kod, len(aylar), son, aylar.get(son), "", "", ""])
     if not aylar:
         print("SPX VERİSİ ALINAMADI"); return False
     yol = os.path.join(DATA, "spx_aylik.csv")
@@ -273,16 +446,20 @@ def main():
     os.makedirs(os.path.join(DATA, "raw"), exist_ok=True)
     simdi = dt.datetime.now(dt.timezone.utc)
     bugun = simdi.astimezone(TR).date()
-    sonuc = [topla(*v, simdi, bugun) for v in VARLIKLAR]
-    spx_aylik(simdi)   # başarısızlığı iş akışını düşürmez
+    sonuc = []
+    for i, v in enumerate(VARLIKLAR):
+        if i:
+            bekle()
+        sonuc.append(topla(*v, simdi, bugun))
+    if os.environ.get("SPX", "1") == "1":
+        spx_aylik(simdi)   # başarısızlığı iş akışını düşürmez
     yol = os.path.join(DATA, "log.csv")
     with open(yol, encoding="utf-8") as f:
         satir = f.readlines()
-    if len(satir) > 601:
+    if len(satir) > 801:
         with open(yol, "w", encoding="utf-8") as f:
-            f.writelines(satir[:1] + satir[-600:])
-    # ham sayfa arşivini 30 dosyayla sınırla
-    raws = sorted(os.listdir(os.path.join(DATA, "raw")))
+            f.writelines(satir[:1] + satir[-800:])
+    raws = sorted(os.listdir(os.path.join(DATA, "raw")))   # ham sayfa arşivi: son 30 dosya
     for x in raws[:-30]:
         os.remove(os.path.join(DATA, "raw", x))
     return 0 if all(sonuc) else 1

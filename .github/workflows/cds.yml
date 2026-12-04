@@ -1,13 +1,23 @@
 name: Turkiye CDS toplayici
 
 on:
-  workflow_dispatch:
+  workflow_dispatch:          # elle ve cron-job.org dis tetikleyicisinden calistirma
+  push:
+    branches: [main]
+    paths: ["data/manuel.csv"]   # GitHub'da manuel.csv duzenlenince hemen isle
   schedule:
-    # Hafta ici saatte iki kez (her saatin 11. ve 41. dakikasi), 08:11 - 22:41 Istanbul (05:11 - 19:41 UTC).
-    # GitHub zamanlanmis isleri yogunlukta geciktirip atlayabiliyor; sik deneme en az birinin calismasini saglar.
-    - cron: "11,41 5-19 * * 1-5"
-    # Cumartesi sabahi bir kez: Cuma kapanisini kesinlestirmek icin.
-    - cron: "17 7 * * 6"
+    # UTC, saat basindan uzak dakikalar (GitHub saat basi isleri daha cok geciktiriyor/atliyor).
+    # 03:17 ve 05:23 -> 09:41 Istanbul taramasi oncesi; 12:37 ve 13:07 -> 16:41 oncesi;
+    # 18:47, 20:13, 22:07, 23:37 -> investing'in D gunu CDS kapanisini yayinladigi aksam/gece penceresi.
+    - cron: "17 3 * * 1-5"
+    - cron: "23 5 * * 1-5"
+    - cron: "37 12 * * 1-5"
+    - cron: "7 13 * * 1-5"
+    - cron: "47 18 * * 1-5"
+    - cron: "13 20 * * 1-5"
+    - cron: "7 22 * * 1-5"
+    - cron: "37 23 * * 0-4"
+    - cron: "17 7 * * 6"         # Cumartesi: Cuma kapanisi
 
 permissions:
   contents: write
@@ -19,7 +29,7 @@ concurrency:
 jobs:
   topla:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -30,7 +40,7 @@ jobs:
       - name: Kutuphaneler
         continue-on-error: true
         run: |
-          for i in 1 2 3; do pip install --quiet requests curl_cffi && break; echo "pip denemesi $i basarisiz"; sleep 10; done
+          for i in 1 2 3; do pip install --quiet requests curl_cffi pdfplumber && break; echo "pip denemesi $i basarisiz"; sleep 10; done
           pip install --quiet requests || true
 
       - name: CDS ve kur oku
@@ -38,11 +48,15 @@ jobs:
         continue-on-error: true
         run: python collect.py
 
+      - name: CDS kontrol serisi (Gedik, ana seriye girmez)
+        continue-on-error: true
+        run: python kontrol_gedik.py
+
       - name: Kalp atisi
         if: always()
         run: |
           mkdir -p data
-          echo "$(date -u +%Y-%m-%d_%H:%M) UTC | oku=${{ steps.oku.outcome }}" > data/son_calisma.txt
+          echo "$(date -u +%Y-%m-%d_%H:%M) UTC | oku=${{ steps.oku.outcome }} | olay=${{ github.event_name }}" > data/son_calisma.txt
 
       - name: Kaydet
         if: always()
