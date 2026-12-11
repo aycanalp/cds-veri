@@ -492,3 +492,6 @@ zaman_utc,adres,http,satir,son_tarih,son_deger,sayfa_ozeti,beklenen_tarih,as_of_
 2026-12-11 17:23,https://api.investing.com/api/financialdata/historical/1096486?start-date=2026-10-27&end-date=2026-12-11&time-frame=Daily&add-missing-rows=false,200,32,2026-12-09,282.822998046875,56e073a6cfdd849b,2026-12-10,
 2026-12-11 17:23,https://www.investing.com/currencies/usd-try-historical-data,200,23,2026-12-11,51.20780181884766,ca3a88ea7cb13233,2026-12-10,2026-12-11 17:25
 2026-12-11 17:23,spx_aylik:yahoo,200,60,2026-12,7094.56982421875,,,
+2026-12-11 19:23,https://www.investing.com/rates-bonds/turkey-cds-5-year-usd-historical-data,200,22,2026-12-10,282.1780090332031,9386eefc81994852,2026-12-10,2026-12-10 05:00
+2026-12-11 19:23,https://www.investing.com/currencies/usd-try-historical-data,200,23,2026-12-11,51.20650100708008,1cc0dafe0c5dfd4b,2026-12-10,2026-12-11 19:23
+2026-12-11 19:23,spx_aylik:yahoo,200,60,2026-12,7085.080078125,,,
