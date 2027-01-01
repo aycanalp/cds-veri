@@ -1,13 +1,4 @@
 zaman_utc,adres,http,satir,son_tarih,son_deger,sayfa_ozeti,beklenen_tarih,as_of_utc
-2026-12-23 23:31,https://uk.investing.com/rates-bonds/turkey-cds-5-year-usd-historical-data,403,0,,,846cf7d4d078970b,2026-12-23,
-2026-12-23 23:31,https://tr.investing.com/rates-bonds/turkey-cds-5-year-usd-historical-data,200,0,,,8ab92a1d6b4b0d13,2026-12-23,2026-12-22 05:00
-2026-12-23 23:31,https://api.investing.com/api/financialdata/historical/1096486?start-date=2026-11-09&end-date=2026-12-24&time-frame=Daily&add-missing-rows=false,200,32,2026-12-22,277.4280090332031,058b05acc643f253,2026-12-23,
-2026-12-23 23:31,https://www.investing.com/currencies/usd-try-historical-data,403,0,,,35089b7bd23f650c,2026-12-23,
-2026-12-23 23:31,https://uk.investing.com/currencies/usd-try-historical-data,403,0,,,f72dc75c471f147d,2026-12-23,
-2026-12-23 23:31,https://tr.investing.com/currencies/usd-try-historical-data,403,0,,,2f95523bf293d652,2026-12-23,
-2026-12-23 23:31,https://api.investing.com/api/financialdata/historical/18?start-date=2026-11-09&end-date=2026-12-24&time-frame=Daily&add-missing-rows=false,200,33,2026-12-23,51.62239837646484,dbab1571137c387f,2026-12-23,
-2026-12-23 23:31,spx_aylik:yahoo,200,60,2026-12,7378.43994140625,,,
-2026-12-24 00:12,https://www.investing.com/rates-bonds/turkey-cds-5-year-usd-historical-data,200,0,,,3e661672884b29b7,2026-12-23,2026-12-22 05:00
 2026-12-24 00:12,https://uk.investing.com/rates-bonds/turkey-cds-5-year-usd-historical-data,200,0,,,d6fd786fcf289e3c,2026-12-23,2026-12-22 05:00
 2026-12-24 00:12,https://tr.investing.com/rates-bonds/turkey-cds-5-year-usd-historical-data,200,0,,,ea79a0942bfdf85b,2026-12-23,2026-12-22 05:00
 2026-12-24 00:12,https://api.investing.com/api/financialdata/historical/1096486?start-date=2026-11-09&end-date=2026-12-24&time-frame=Daily&add-missing-rows=false,200,32,2026-12-22,277.4280090332031,058b05acc643f253,2026-12-23,
@@ -799,3 +790,12 @@ zaman_utc,adres,http,satir,son_tarih,son_deger,sayfa_ozeti,beklenen_tarih,as_of_
 2027-01-01 20:26,https://tr.investing.com/currencies/usd-try-historical-data,200,0,,,b5b263f505ad50d8,2026-12-31,2027-01-01 20:18
 2027-01-01 20:26,https://api.investing.com/api/financialdata/historical/18?start-date=2026-11-17&end-date=2027-01-01&time-frame=Daily&add-missing-rows=false,200,34,2027-01-01,51.83720016479492,b8eedd0a623b7a15,2026-12-31,
 2027-01-01 20:26,spx_aylik:yahoo,200,60,2026-12,7265.60986328125,,,
+2027-01-01 20:45,https://www.investing.com/rates-bonds/turkey-cds-5-year-usd-historical-data,403,0,,,4e1725fc83773982,2026-12-31,
+2027-01-01 20:45,https://uk.investing.com/rates-bonds/turkey-cds-5-year-usd-historical-data,403,0,,,268a655eeedbfbbc,2026-12-31,
+2027-01-01 20:45,https://tr.investing.com/rates-bonds/turkey-cds-5-year-usd-historical-data,403,0,,,9403c5ac301d5d5f,2026-12-31,
+2027-01-01 20:45,https://api.investing.com/api/financialdata/historical/1096486?start-date=2026-11-17&end-date=2027-01-01&time-frame=Daily&add-missing-rows=false,200,33,2026-12-31,276.8030090332031,2aef07ee043700bc,2026-12-31,
+2027-01-01 20:45,https://www.investing.com/currencies/usd-try-historical-data,403,0,,,e0b2c542f2c65740,2026-12-31,
+2027-01-01 20:45,https://uk.investing.com/currencies/usd-try-historical-data,403,0,,,791881c022d304cb,2026-12-31,
+2027-01-01 20:45,https://tr.investing.com/currencies/usd-try-historical-data,403,0,,,fe60285a94ff410e,2026-12-31,
+2027-01-01 20:45,https://api.investing.com/api/financialdata/historical/18?start-date=2026-11-17&end-date=2027-01-01&time-frame=Daily&add-missing-rows=false,200,34,2027-01-01,51.83720016479492,b8eedd0a623b7a15,2026-12-31,
+2027-01-01 20:45,spx_aylik:yahoo,200,60,2026-12,7265.60986328125,,,
